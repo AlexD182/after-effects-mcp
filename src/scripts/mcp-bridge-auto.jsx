@@ -1050,6 +1050,80 @@ function getLayerInfo() {
     return JSON.stringify(result, null, 2);
 }
 
+// --- exportLayers ---
+// Copies source image files from the active composition to a Unity Assets folder
+function exportLayers(args) {
+    try {
+        var comp = app.project.activeItem;
+        if (!comp || !(comp instanceof CompItem)) {
+            return JSON.stringify({ error: "No active composition. Please open a composition in After Effects." });
+        }
+
+        var outputDir = args.outputPath || "";
+        if (!outputDir) {
+            return JSON.stringify({ error: "No outputPath specified. Pass outputPath in parameters." });
+        }
+
+        var dir = new Folder(outputDir);
+        if (!dir.exists && !dir.create()) {
+            return JSON.stringify({ error: "Could not create output directory: " + outputDir });
+        }
+
+        var result = {
+            compositionName: comp.name,
+            width: comp.width,
+            height: comp.height,
+            frameRate: comp.frameRate,
+            outputDir: outputDir,
+            layers: []
+        };
+
+        for (var i = 1; i <= comp.numLayers; i++) {
+            var layer = comp.layer(i);
+            var layerInfo = {
+                index: layer.index,
+                name: layer.name,
+                enabled: layer.enabled,
+                type: "unknown",
+                sourceFile: null,
+                exportedPath: null
+            };
+
+            if (layer.source &&
+                layer.source instanceof FootageItem &&
+                layer.source.mainSource instanceof FileSource &&
+                layer.source.file) {
+
+                var sourceFile = layer.source.file;
+                layerInfo.type = "image";
+                layerInfo.sourceFile = sourceFile.fsName;
+
+                // Build a safe filename: replace illegal chars with underscore
+                var safeName = sourceFile.name.replace(/[^a-zA-Z0-9_\-\.]/g, "_");
+                var destPath = outputDir + "/" + safeName;
+                var destFile = new File(destPath);
+
+                if (sourceFile.copy(destFile.fsName)) {
+                    layerInfo.exportedPath = destFile.fsName;
+                } else {
+                    layerInfo.error = "File copy failed. Check AE scripting permissions.";
+                }
+
+            } else if (layer.source && layer.source instanceof CompItem) {
+                layerInfo.type = "composition";
+            } else {
+                layerInfo.type = "other";
+            }
+
+            result.layers.push(layerInfo);
+        }
+
+        return JSON.stringify(result, null, 2);
+    } catch (error) {
+        return JSON.stringify({ error: "exportLayers failed: " + error.toString() });
+    }
+}
+
 // Execute command
 function executeCommand(command, args) {
     var result = "";
@@ -1120,6 +1194,11 @@ function executeCommand(command, args) {
                 logToPanel("Calling bridgeTestEffects function...");
                 result = bridgeTestEffects(args);
                 logToPanel("Returned from bridgeTestEffects.");
+                break;
+            case "exportLayers":
+                logToPanel("Calling exportLayers function...");
+                result = exportLayers(args);
+                logToPanel("Returned from exportLayers.");
                 break;
             default:
                 result = JSON.stringify({ error: "Unknown command: " + command });
