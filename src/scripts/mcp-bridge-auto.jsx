@@ -1043,6 +1043,21 @@ function getLayerInfo() {
             inPoint: layer.inPoint,
             outPoint: layer.outPoint
         };
+
+        // Read transform properties safely
+        try {
+            var transform = layer.property("Transform");
+            if (transform) {
+                try { layerInfo.anchorPoint = transform.property("Anchor Point").value; } catch (e) {}
+                try { layerInfo.position    = transform.property("Position").value;     } catch (e) {}
+                try { layerInfo.scale       = transform.property("Scale").value;        } catch (e) {}
+                try {
+                    layerInfo.rotation = layer.threeDLayer
+                        ? transform.property("Z Rotation").value
+                        : transform.property("Rotation").value;
+                } catch (e) {}
+            }
+        } catch (e) {}
         
         result.layers.push(layerInfo);
     }
