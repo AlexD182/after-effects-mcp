@@ -1018,19 +1018,37 @@ function listCompositions() {
     return JSON.stringify(result, null, 2);
 }
 
-function getLayerInfo() {
+function getLayerInfo(args) {
     var project = app.project;
-    var result = {
-        layers: []
-    };
-    
-    // Get the active composition
+    args = args || {};
+
+    // Resolve the target composition: prefer args.compositionName, fallback to active comp
     var activeComp = null;
-    if (app.project.activeItem instanceof CompItem) {
+    var compName = args.compositionName || null;
+
+    if (compName) {
+        for (var k = 1; k <= project.numItems; k++) {
+            var item = project.item(k);
+            if (item instanceof CompItem && item.name === compName) {
+                activeComp = item;
+                break;
+            }
+        }
+        if (!activeComp) {
+            return JSON.stringify({ error: "Composition not found: " + compName }, null, 2);
+        }
+    } else if (app.project.activeItem instanceof CompItem) {
         activeComp = app.project.activeItem;
     } else {
         return JSON.stringify({ error: "No active composition" }, null, 2);
     }
+
+    var result = {
+        compWidth: activeComp.width,
+        compHeight: activeComp.height,
+        compName: activeComp.name,
+        layers: []
+    };
     
     // Loop through layers in the active composition
     for (var i = 1; i <= activeComp.numLayers; i++) {
@@ -1161,7 +1179,7 @@ function executeCommand(command, args) {
                 result = listCompositions();
                 break;
             case "getLayerInfo":
-                result = getLayerInfo();
+                result = getLayerInfo(args);
                 break;
             case "createComposition":
                 logToPanel("Calling createComposition function...");
