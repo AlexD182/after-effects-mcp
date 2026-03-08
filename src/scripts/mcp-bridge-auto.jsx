@@ -1038,10 +1038,13 @@ function getLayerInfo() {
         var layerInfo = {
             index: layer.index,
             name: layer.name,
+            parentIndex: layer.parent ? layer.parent.index : null,
             enabled: layer.enabled,
             locked: layer.locked,
             inPoint: layer.inPoint,
-            outPoint: layer.outPoint
+            outPoint: layer.outPoint,
+            sourceWidth: (layer.source && layer.source.width) ? layer.source.width : null,
+            sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null
         };
 
         // Read transform properties safely
