@@ -1050,6 +1050,8 @@ function getLayerInfo(args) {
         layers: []
     };
     
+    var evalTime = (typeof args.time === "number") ? args.time : activeComp.time;
+
     // Loop through layers in the active composition
     for (var i = 1; i <= activeComp.numLayers; i++) {
         var layer = activeComp.layer(i);
@@ -1065,17 +1067,17 @@ function getLayerInfo(args) {
             sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null
         };
 
-        // Read transform properties safely
+        // Read transform properties at the requested time
         try {
             var transform = layer.property("Transform");
             if (transform) {
-                try { layerInfo.anchorPoint = transform.property("Anchor Point").value; } catch (e) {}
-                try { layerInfo.position    = transform.property("Position").value;     } catch (e) {}
-                try { layerInfo.scale       = transform.property("Scale").value;        } catch (e) {}
+                try { layerInfo.anchorPoint = transform.property("Anchor Point").valueAtTime(evalTime, false); } catch (e) {}
+                try { layerInfo.position    = transform.property("Position").valueAtTime(evalTime, false);     } catch (e) {}
+                try { layerInfo.scale       = transform.property("Scale").valueAtTime(evalTime, false);        } catch (e) {}
                 try {
                     layerInfo.rotation = layer.threeDLayer
-                        ? transform.property("Z Rotation").value
-                        : transform.property("Rotation").value;
+                        ? transform.property("Z Rotation").valueAtTime(evalTime, false)
+                        : transform.property("Rotation").valueAtTime(evalTime, false);
                 } catch (e) {}
             }
         } catch (e) {}
