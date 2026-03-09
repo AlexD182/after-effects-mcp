@@ -205,13 +205,11 @@ server.tool(
       clearResultsFile();
       writeCommandFile(script, parameters);
 
-      const result = await waitForBridgeResult(script, 30000, 250);
-
       return {
         content: [
           {
             type: "text",
-            text: result
+            text: `Command "${script}" has been queued.\nPlease ensure the "MCP Bridge Auto" panel is open in After Effects.\nUse the "get-results" tool after ~2 seconds to retrieve the result.`
           }
         ]
       };
