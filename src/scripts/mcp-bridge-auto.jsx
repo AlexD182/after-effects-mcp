@@ -1180,6 +1180,20 @@ function getLayerAnimation(args) {
                                     } catch (interpErr) {}
                                     kfData.keyframes.push(kfObj);
                                 }
+                                if (args.bakePositions && (pName === "Position" || pName === "Anchor Point")) {
+                                    var firstKey = prop.keyTime(1);
+                                    var lastKey = prop.keyTime(prop.numKeys);
+                                    var frameDur = 1.0 / activeComp.frameRate;
+                                    var bakedFrames = [];
+                                    for (var ft = firstKey; ft <= lastKey + frameDur * 0.01; ft += frameDur) {
+                                        var sv = prop.valueAtTime(ft, false);
+                                        var bv = [];
+                                        for (var bvi = 0; bvi < sv.length; bvi++) bv.push(sv[bvi]);
+                                        bakedFrames.push({ time: Math.round(ft * 10000) / 10000, value: bv });
+                                    }
+                                    kfData.bakedFrames = bakedFrames;
+                                }
+
                                 layerData.animatedProperties.push(kfData);
                             }
                         } catch (e2) { /* skip inaccessible property */ }
