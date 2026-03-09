@@ -175,6 +175,7 @@ server.tool(
       "getProjectInfo", 
       "getLayerInfo",
       "getLayerAnimation",
+      "getCompData",
       "createComposition",
       "createTextLayer",
       "createShapeLayer",
@@ -201,19 +202,16 @@ server.tool(
     }
 
     try {
-      // Clear any stale result data
       clearResultsFile();
-      
-      // Write command to file for After Effects to pick up
       writeCommandFile(script, parameters);
-      
+
+      const result = await waitForBridgeResult(script, 30000, 250);
+
       return {
         content: [
           {
             type: "text",
-            text: `Command to run "${script}" has been queued.\n` +
-                  `Please ensure the "MCP Bridge Auto" panel is open in After Effects.\n` +
-                  `Use the "get-results" tool after a few seconds to check for results.`
+            text: result
           }
         ]
       };
@@ -222,7 +220,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Error queuing command: ${String(error)}`
+            text: `Error running script "${script}": ${String(error)}`
           }
         ],
         isError: true

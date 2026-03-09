@@ -1210,6 +1210,138 @@ function getLayerAnimation(args) {
     }
 }
 
+// --- getCompData ---
+// Combined call: returns layer info (static transforms) AND animation keyframes in one response.
+// Accepts all parameters from both getLayerInfo and getLayerAnimation:
+//   compositionName, time (default 0), bakePositions (default false)
+function getCompData(args) {
+    try {
+        var project = app.project;
+        args = args || {};
+        var compName = args.compositionName || null;
+        var activeComp = null;
+
+        if (compName) {
+            for (var k = 1; k <= project.numItems; k++) {
+                var item = project.item(k);
+                if (item instanceof CompItem && item.name === compName) {
+                    activeComp = item;
+                    break;
+                }
+            }
+            if (!activeComp) {
+                return JSON.stringify({ error: "Composition not found: " + compName });
+            }
+        } else if (app.project.activeItem instanceof CompItem) {
+            activeComp = app.project.activeItem;
+        } else {
+            return JSON.stringify({ error: "No active composition" });
+        }
+
+        var evalTime = (typeof args.time === "number") ? args.time : 0;
+        var bake = !!args.bakePositions;
+        var propNames = ["Anchor Point", "Position", "Scale", "Rotation", "Opacity"];
+
+        var result = {
+            compName: activeComp.name,
+            compWidth: activeComp.width,
+            compHeight: activeComp.height,
+            duration: activeComp.duration,
+            frameRate: activeComp.frameRate,
+            layers: []
+        };
+
+        for (var i = 1; i <= activeComp.numLayers; i++) {
+            var layer = activeComp.layer(i);
+            var ld = {
+                index: layer.index,
+                name: layer.name,
+                parentIndex: layer.parent ? layer.parent.index : null,
+                enabled: layer.enabled,
+                locked: layer.locked,
+                inPoint: layer.inPoint,
+                outPoint: layer.outPoint,
+                sourceWidth: (layer.source && layer.source.width) ? layer.source.width : null,
+                sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null,
+                animatedProperties: []
+            };
+
+            try {
+                var transform = layer.property("Transform");
+                if (transform) {
+                    // Static values at evalTime
+                    try { ld.anchorPoint = transform.property("Anchor Point").valueAtTime(evalTime, false); } catch (e) {}
+                    try { ld.position    = transform.property("Position").valueAtTime(evalTime, false);     } catch (e) {}
+                    try { ld.scale       = transform.property("Scale").valueAtTime(evalTime, false);        } catch (e) {}
+                    try {
+                        ld.rotation = layer.threeDLayer
+                            ? transform.property("Z Rotation").valueAtTime(evalTime, false)
+                            : transform.property("Rotation").valueAtTime(evalTime, false);
+                    } catch (e) {}
+
+                    // Animation keyframes
+                    for (var p = 0; p < propNames.length; p++) {
+                        var pName = propNames[p];
+                        try {
+                            var prop = transform.property(pName);
+                            if (!prop || prop.numKeys <= 0) continue;
+                            var kfData = { propertyName: pName, keyframes: [] };
+                            for (var k2 = 1; k2 <= prop.numKeys; k2++) {
+                                var val = prop.keyValue(k2);
+                                var serialVal;
+                                if (val && typeof val === "object" && typeof val.length === "number") {
+                                    serialVal = [];
+                                    for (var vi = 0; vi < val.length; vi++) serialVal.push(val[vi]);
+                                } else {
+                                    serialVal = val;
+                                }
+                                var kfObj = { time: prop.keyTime(k2), value: serialVal };
+                                try {
+                                    var inEase = prop.keyInTemporalEase(k2);
+                                    var outEase = prop.keyOutTemporalEase(k2);
+                                    kfObj.easeIn = [];
+                                    kfObj.easeOut = [];
+                                    for (var ei = 0; ei < inEase.length; ei++) {
+                                        kfObj.easeIn.push({ speed: inEase[ei].speed, influence: inEase[ei].influence });
+                                    }
+                                    for (var eo = 0; eo < outEase.length; eo++) {
+                                        kfObj.easeOut.push({ speed: outEase[eo].speed, influence: outEase[eo].influence });
+                                    }
+                                } catch (easeErr) {}
+                                try {
+                                    kfObj.inInterpolationType = prop.keyInInterpolationType(k2);
+                                    kfObj.outInterpolationType = prop.keyOutInterpolationType(k2);
+                                } catch (interpErr) {}
+                                kfData.keyframes.push(kfObj);
+                            }
+                            if (bake && (pName === "Position" || pName === "Anchor Point")) {
+                                var firstKey = prop.keyTime(1);
+                                var lastKey = prop.keyTime(prop.numKeys);
+                                var frameDur = 1.0 / activeComp.frameRate;
+                                var bakedFrames = [];
+                                for (var ft = firstKey; ft <= lastKey + frameDur * 0.01; ft += frameDur) {
+                                    var sv = prop.valueAtTime(ft, false);
+                                    var bv = [];
+                                    for (var bvi = 0; bvi < sv.length; bvi++) bv.push(sv[bvi]);
+                                    bakedFrames.push({ time: Math.round(ft * 10000) / 10000, value: bv });
+                                }
+                                kfData.bakedFrames = bakedFrames;
+                            }
+                            ld.animatedProperties.push(kfData);
+                        } catch (e2) {}
+                    }
+                }
+            } catch (e) {}
+
+            result.layers.push(ld);
+        }
+
+        return JSON.stringify(result, null, 2);
+    } catch (error) {
+        return JSON.stringify({ error: "getCompData failed: " + error.toString() });
+    }
+}
+
 // --- exportLayers ---
 // Copies source image files from the active composition to a Unity Assets folder
 function exportLayers(args) {
@@ -1364,6 +1496,11 @@ function executeCommand(command, args) {
                 logToPanel("Calling getLayerAnimation function...");
                 result = getLayerAnimation(args);
                 logToPanel("Returned from getLayerAnimation.");
+                break;
+            case "getCompData":
+                logToPanel("Calling getCompData function...");
+                result = getCompData(args);
+                logToPanel("Returned from getCompData.");
                 break;
             default:
                 result = JSON.stringify({ error: "Unknown command: " + command });
