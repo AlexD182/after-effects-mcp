@@ -1151,7 +1151,6 @@ function getLayerAnimation(args) {
                                 var kfData = { propertyName: pName, keyframes: [] };
                                 for (var k2 = 1; k2 <= prop.numKeys; k2++) {
                                     var val = prop.keyValue(k2);
-                                    // Convert array-like objects to plain arrays
                                     var serialVal;
                                     if (val && typeof val === "object" && typeof val.length === "number") {
                                         serialVal = [];
@@ -1159,10 +1158,27 @@ function getLayerAnimation(args) {
                                     } else {
                                         serialVal = val;
                                     }
-                                    kfData.keyframes.push({
+                                    var kfObj = {
                                         time: prop.keyTime(k2),
                                         value: serialVal
-                                    });
+                                    };
+                                    try {
+                                        var inEase = prop.keyInTemporalEase(k2);
+                                        var outEase = prop.keyOutTemporalEase(k2);
+                                        kfObj.easeIn = [];
+                                        kfObj.easeOut = [];
+                                        for (var ei = 0; ei < inEase.length; ei++) {
+                                            kfObj.easeIn.push({ speed: inEase[ei].speed, influence: inEase[ei].influence });
+                                        }
+                                        for (var eo = 0; eo < outEase.length; eo++) {
+                                            kfObj.easeOut.push({ speed: outEase[eo].speed, influence: outEase[eo].influence });
+                                        }
+                                    } catch (easeErr) {}
+                                    try {
+                                        kfObj.inInterpolationType = prop.keyInInterpolationType(k2);
+                                        kfObj.outInterpolationType = prop.keyOutInterpolationType(k2);
+                                    } catch (interpErr) {}
+                                    kfData.keyframes.push(kfObj);
                                 }
                                 layerData.animatedProperties.push(kfData);
                             }
