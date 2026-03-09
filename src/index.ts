@@ -173,7 +173,8 @@ server.tool(
     const allowedScripts = [
       "listCompositions", 
       "getProjectInfo", 
-      "getLayerInfo", 
+      "getLayerInfo",
+      "getLayerAnimation",
       "createComposition",
       "createTextLayer",
       "createShapeLayer",
