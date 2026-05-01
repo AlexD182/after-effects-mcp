@@ -1064,7 +1064,8 @@ function getLayerInfo(args) {
             inPoint: layer.inPoint,
             outPoint: layer.outPoint,
             sourceWidth: (layer.source && layer.source.width) ? layer.source.width : null,
-            sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null
+            sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null,
+            sourceName: (layer.source && layer.source.name) ? layer.source.name : null
         };
 
         // Read transform properties at the requested time
@@ -1136,6 +1137,7 @@ function getLayerAnimation(args) {
                 outPoint: layer.outPoint,
                 sourceWidth: (layer.source && layer.source.width) ? layer.source.width : null,
                 sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null,
+                sourceName: (layer.source && layer.source.name) ? layer.source.name : null,
                 animatedProperties: []
             };
 
@@ -1223,6 +1225,7 @@ function _collectLayerData(layer, evalTime, bake, compFrameRate) {
         outPoint: layer.outPoint,
         sourceWidth: (layer.source && layer.source.width) ? layer.source.width : null,
         sourceHeight: (layer.source && layer.source.height) ? layer.source.height : null,
+        sourceName: (layer.source && layer.source.name) ? layer.source.name : null,
         animatedProperties: []
     };
 
