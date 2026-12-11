@@ -1212,7 +1212,10 @@ function getLayerAnimation(args) {
     }
 }
 
-// Helper: collect transform data (static + keyframes) for a single layer
+// Expression sampling settings for getCompData (set per call): { enabled, start, end }
+var exprBake = null;
+
+// Helper: collect transform data (static + keyframes + expressions) for a single layer
 function _collectLayerData(layer, evalTime, bake, compFrameRate) {
     var propNames = ["Anchor Point", "Position", "Scale", "Rotation", "Opacity"];
     var ld = {
@@ -1290,8 +1293,45 @@ function _collectLayerData(layer, evalTime, bake, compFrameRate) {
                     ld.animatedProperties.push(kfData);
                 } catch (e2) {}
             }
+
+            // Expressions on transform properties (keyframes alone miss expression-driven motion)
+            for (var xp = 0; xp < propNames.length; xp++) {
+                try {
+                    var xProp = transform.property(propNames[xp]);
+                    if (!xProp || !xProp.canSetExpression || !xProp.expressionEnabled || !xProp.expression) continue;
+                    var xData = { propertyName: propNames[xp], expression: xProp.expression };
+                    if (exprBake && exprBake.enabled) {
+                        var xFrameDur = 1.0 / compFrameRate;
+                        var xSamples = [];
+                        for (var xt = exprBake.start; xt <= exprBake.end + xFrameDur * 0.01; xt += xFrameDur) {
+                            var xv = xProp.valueAtTime(xt, false);
+                            var xs;
+                            if (xv && typeof xv === "object" && typeof xv.length === "number") {
+                                xs = [];
+                                for (var xvi = 0; xvi < xv.length; xvi++) xs.push(Math.round(xv[xvi] * 10000) / 10000);
+                            } else {
+                                xs = Math.round(xv * 10000) / 10000;
+                            }
+                            xSamples.push({ time: Math.round(xt * 10000) / 10000, value: xs });
+                        }
+                        xData.bakedFrames = xSamples;
+                    }
+                    if (!ld.expressions) ld.expressions = [];
+                    ld.expressions.push(xData);
+                } catch (e3) {}
+            }
         }
     } catch (e) {}
+
+    try {
+        if (layer.blendingMode !== undefined && layer.blendingMode !== BlendingMode.NORMAL) {
+            ld.blendingMode = String(layer.blendingMode);
+            for (var bmName in BlendingMode) {
+                if (BlendingMode[bmName] === layer.blendingMode) { ld.blendingMode = bmName; break; }
+            }
+        }
+        if (layer.hasTrackMatte) ld.trackMatteType = String(layer.trackMatteType);
+    } catch (eBm) {}
 
     if (layer.source && layer.source instanceof CompItem) {
         ld.isPrecomp = true;
@@ -1318,7 +1358,8 @@ function _collectCompLayers(comp, evalTime, bake, recursive, depth) {
 
 // --- getCompData ---
 // Combined call: returns layer info (static transforms) AND animation keyframes in one response.
-// Parameters: compositionName, time (default 0), bakePositions (default false), recursive (default false)
+// Parameters: compositionName, time (default 0), bakePositions (default false), recursive (default false),
+//             bakeExpressions (default false), exprStart (default 0), exprEnd (default comp duration)
 function getCompData(args) {
     try {
         var project = app.project;
@@ -1346,6 +1387,12 @@ function getCompData(args) {
         var evalTime = (typeof args.time === "number") ? args.time : 0;
         var bake = !!args.bakePositions;
         var recursive = !!args.recursive;
+        // bakeExpressions: sample expression-driven transform props per frame in [exprStart, exprEnd]
+        exprBake = {
+            enabled: !!args.bakeExpressions,
+            start: (typeof args.exprStart === "number") ? args.exprStart : 0,
+            end: (typeof args.exprEnd === "number") ? args.exprEnd : activeComp.duration
+        };
 
         var result = {
             compName: activeComp.name,
@@ -1359,6 +1406,117 @@ function getCompData(args) {
         return JSON.stringify(result, null, 2);
     } catch (error) {
         return JSON.stringify({ error: "getCompData failed: " + error.toString() });
+    }
+}
+
+// --- getLayerEffects ---
+// Read-only: dumps every effect on the given layers (e.g. Trapcode Particular) with all parameter values.
+// Parameters: compositionName (required), layerNames (array, optional — default all layers with effects),
+//             time (default 0), maxKeys (keyframes listed per animated param, default 12),
+//             includeEase (default false) — adds `keyEase` per animated param: full-precision time/value,
+//             in/out interpolation types and temporal ease ({speed, influence} per dimension)
+function _effectPropValue(prop, t) {
+    try {
+        if (prop.propertyValueType === PropertyValueType.NO_VALUE) return null;
+        if (prop.propertyValueType === PropertyValueType.CUSTOM_VALUE) return "<custom>";
+        var v = prop.valueAtTime(t, false);
+        if (v instanceof Array) {
+            var a = [];
+            for (var i = 0; i < v.length; i++) a.push(Math.round(v[i] * 1000) / 1000);
+            return a;
+        }
+        if (typeof v === "number") return Math.round(v * 1000) / 1000;
+        if (v && v.text !== undefined) return String(v.text);
+        if (v && v.name !== undefined) return "layer:" + v.name;
+        return String(v);
+    } catch (e) {
+        return "<err>";
+    }
+}
+
+function _keyEaseList(easeArr) {
+    var r = [];
+    if (!easeArr) return r;
+    for (var i = 0; i < easeArr.length; i++) r.push({ speed: easeArr[i].speed, influence: easeArr[i].influence });
+    return r;
+}
+
+function _collectKeyEase(p, maxKeys) {
+    var list = [];
+    for (var k = 1; k <= p.numKeys && k <= maxKeys; k++) {
+        var item = { t: p.keyTime(k) };
+        try { item.v = p.keyValue(k); } catch (eV) { item.v = null; }
+        try { item.inType = p.keyInInterpolationType(k); item.outType = p.keyOutInterpolationType(k); } catch (eT) {}
+        try { item.easeIn = _keyEaseList(p.keyInTemporalEase(k)); item.easeOut = _keyEaseList(p.keyOutTemporalEase(k)); } catch (eE) {}
+        list.push(item);
+    }
+    return list;
+}
+
+function _collectEffectProps(group, t, maxKeys, depth, out, prefix, includeEase) {
+    if (depth > 8) return;
+    for (var i = 1; i <= group.numProperties; i++) {
+        var p = group.property(i);
+        if (!p) continue;
+        var path = prefix ? (prefix + "/" + p.name) : p.name;
+        if (p.propertyType === PropertyType.PROPERTY) {
+            if (p.propertyValueType === PropertyValueType.NO_VALUE) continue;
+            var entry = { p: path, v: _effectPropValue(p, t) };
+            try {
+                if (p.numKeys > 0) {
+                    var keys = [];
+                    for (var k = 1; k <= p.numKeys && k <= maxKeys; k++) {
+                        keys.push([Math.round(p.keyTime(k) * 1000) / 1000, _effectPropValue(p, p.keyTime(k))]);
+                    }
+                    entry.keys = keys;
+                    entry.numKeys = p.numKeys;
+                    if (includeEase) entry.keyEase = _collectKeyEase(p, maxKeys);
+                }
+                if (p.expressionEnabled && p.expression) entry.expr = p.expression;
+            } catch (e2) {}
+            out.push(entry);
+        } else {
+            _collectEffectProps(p, t, maxKeys, depth + 1, out, path, includeEase);
+        }
+    }
+}
+
+function getLayerEffects(args) {
+    try {
+        args = args || {};
+        var compName = args.compositionName;
+        var comp = null;
+        for (var k = 1; k <= app.project.numItems; k++) {
+            var item = app.project.item(k);
+            if (item instanceof CompItem && item.name === compName) { comp = item; break; }
+        }
+        if (!comp) return JSON.stringify({ error: "Composition not found: " + compName });
+        var t = (typeof args.time === "number") ? args.time : 0;
+        var maxKeys = (typeof args.maxKeys === "number") ? args.maxKeys : 12;
+        var wanted = args.layerNames || null;
+        var includeEase = args.includeEase === true;
+        var layers = [];
+        for (var i = 1; i <= comp.numLayers; i++) {
+            var layer = comp.layer(i);
+            if (wanted) {
+                var match = false;
+                for (var w = 0; w < wanted.length; w++) if (wanted[w] === layer.name) match = true;
+                if (!match) continue;
+            }
+            var fx = layer.property("ADBE Effect Parade");
+            if (!fx || fx.numProperties === 0) continue;
+            var effects = [];
+            for (var e = 1; e <= fx.numProperties; e++) {
+                var eff = fx.property(e);
+                var props = [];
+                _collectEffectProps(eff, t, maxKeys, 0, props, "", includeEase);
+                effects.push({ name: eff.name, matchName: eff.matchName, enabled: eff.enabled, props: props });
+            }
+            layers.push({ index: i, name: layer.name, inPoint: layer.inPoint, outPoint: layer.outPoint, effects: effects });
+        }
+        return JSON.stringify({ compName: comp.name, time: t, layers: layers });
+    } catch (error) {
+        return JSON.stringify({ error: "getLayerEffects failed: " + error.toString() });
     }
 }
 
@@ -1521,6 +1679,11 @@ function executeCommand(command, args) {
                 logToPanel("Calling getCompData function...");
                 result = getCompData(args);
                 logToPanel("Returned from getCompData.");
+                break;
+            case "getLayerEffects":
+                logToPanel("Calling getLayerEffects function...");
+                result = getLayerEffects(args);
+                logToPanel("Returned from getLayerEffects.");
                 break;
             default:
                 result = JSON.stringify({ error: "Unknown command: " + command });

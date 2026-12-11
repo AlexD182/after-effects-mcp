@@ -176,6 +176,7 @@ server.tool(
       "getLayerInfo",
       "getLayerAnimation",
       "getCompData",
+      "getLayerEffects",
       "createComposition",
       "createTextLayer",
       "createShapeLayer",
