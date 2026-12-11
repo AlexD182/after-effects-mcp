@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "AfterEffectsMCP": {
-      "command": "node",
-      "args": ["C:\\Users\\Daniel\\Downloads\\after-effects-mcp\\build\\index.js"]
+      "command": "C:\\San\\nodejs\\node.exe",
+      "args": ["C:\\San\\_git\\after-effects-mcp\\build\\index.js"]
     }
   }
 }
